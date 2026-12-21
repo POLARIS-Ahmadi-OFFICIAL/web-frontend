@@ -18,6 +18,16 @@ jobs:
           cache: npm
       - run: npm install
       - run: npm run lint
+      - name: Fetch shared-types (same branch if it exists, else main)
+        run: |
+          BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git clone --depth 1 --branch "$BRANCH" https://github.com/POLARIS-Ahmadi-OFFICIAL/shared-types.git "$RUNNER_TEMP/shared-types" \
+            || git clone --depth 1 https://github.com/POLARIS-Ahmadi-OFFICIAL/shared-types.git "$RUNNER_TEMP/shared-types"
+      - run: npm run check:api-types
+        env:
+          SHARED_TYPES_DIR: ${{ runner.temp }}/shared-types
+      - run: npx tsc --noEmit
+      - run: npm test
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8080
