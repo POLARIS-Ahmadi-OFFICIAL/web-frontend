@@ -34,10 +34,22 @@ This starts the API on `:8080`, Next on `:3000`, and Expo, with prefixed logs.
 |---------|-------------|
 | `npm run dev` | Next dev server on 127.0.0.1:3000 |
 | `npm run lint` | ESLint (runs in CI) |
+| `npx tsc --noEmit` | Type check (runs in CI) |
+| `npm test` | Vitest UI tests in `__tests__/` (runs in CI) |
+| `npm run sync:api-types` | Copy generated API types from `../shared-types` |
+| `npm run check:api-types` | Fail if those types are out of date (runs in CI) |
 | `npm run build` | Production build (runs in CI) |
 | `npm run dev:stack` | API + web + mobile together |
 | `npm run dev:desktop` | Next dev + Electron window |
 | `npm run build:desktop:mac` / `:win` | Desktop installers (see below) |
+
+### API types
+
+Literature types in `lib/api-client.ts` come from `lib/generated/polaris-api.ts`, a copy of the types generated in [shared-types](https://github.com/POLARIS-Ahmadi-OFFICIAL/shared-types). Don't edit that file by hand: change the spec in shared-types, run `npm run build` there, then `npm run sync:api-types` here. Set `SHARED_TYPES_DIR` if shared-types isn't a sibling folder. CI clones shared-types (same branch name, else `main`) and runs the check.
+
+### Literature agent
+
+The literature page (`components/pages/LiteraturePageClient.tsx`) runs evidence packets as background jobs, polls jobs every 2 seconds while the tab is visible, and shows a cancel button only for jobs you own. A 429 means you've hit the job cap (3 active jobs by default). Backend details: [backend-api/docs/literature-agent.md](https://github.com/POLARIS-Ahmadi-OFFICIAL/backend-api/blob/main/docs/literature-agent.md).
 
 ## App layout
 
@@ -79,6 +91,8 @@ npm run build:desktop:win    # Windows: NSIS + portable .exe
 ```
 
 Full guide: **[docs/DESKTOP-BUILD.md](./docs/DESKTOP-BUILD.md)**. Pushing a `v*` tag builds both platforms in GitHub Actions and attaches them to a GitHub Release.
+
+The installed app's folders are read-only, so the bundled backend moves literature agent output to a per-user folder: `~/Library/Application Support/POLARIS/literature_agent` on macOS, `%LOCALAPPDATA%\POLARIS\literature_agent` on Windows (`POLARIS_DATA_DIR` overrides it). The bundled corpus stays searchable.
 
 ## Deploy summary
 
