@@ -1,6 +1,7 @@
 import { apiPath } from "@/lib/api-path";
 
 import { getApiBase } from "@/lib/api-base";
+import type { components } from "./generated/polaris-api";
 
 export class ApiError extends Error {
   constructor(
@@ -827,42 +828,46 @@ export async function runAnalysis(token: string | null, research_goal?: string) 
 }
 
 // --- Literature Agent ---
+// Types come from the OpenAPI spec (shared-types) via lib/generated/polaris-api.ts; never redefine them here.
+// After a spec change run `npm run sync:api-types`; mismatches then fail the type check.
 
-export type PaperHit = {
-  paper_slug: string;
-  title: string;
-  doi: string | null;
-  score: number;
-  summary_excerpt: string;
-};
+type LiteratureSchemas = components["schemas"];
 
-export type LiteratureJobSummary = {
-  job_id: string;
-  stage: string;
-  status: string;
-  created_at: number;
-};
+export type LiteratureJobStatus = LiteratureSchemas["LiteratureJobStatus"];
+export type PaperHit = LiteratureSchemas["LiteraturePaperHit"];
+export type LiteratureJobSummary = LiteratureSchemas["LiteratureJobSummary"];
+export type LiteratureJobDetail = LiteratureSchemas["LiteratureJobDetail"];
+export type LiteratureJobRef = LiteratureSchemas["LiteratureJobRef"];
+export type LiteratureHealth = LiteratureSchemas["LiteratureHealth"];
+export type LiteratureEvidenceClaim = LiteratureSchemas["LiteratureEvidenceClaim"];
+export type LiteratureEvidencePacket = LiteratureSchemas["LiteratureEvidencePacket"];
+export type LiteratureEvidenceJob = LiteratureSchemas["LiteratureEvidenceJob"];
+/** Profiles offered in the UI ("none" is for internal stages only). */
+export type LiteratureExtractionProfile = Exclude<LiteratureSchemas["LiteratureExtractionProfile"], "none">;
 
-export type LiteratureJobDetail = LiteratureJobSummary & {
-  log_tail: string;
-  return_code: number | null;
-};
+export const LITERATURE_ACTIVE_STATUSES: ReadonlySet<string> = new Set<LiteratureJobStatus>(["queued", "running"]);
 
-export type LiteratureExtractionProfile =
-  | "hypothesis_support"
-  | "general_literature"
-  | "pce_stability_modeling";
-
-export type LiteratureEvidencePacket = {
-  query: string;
-  papers: PaperHit[];
-  relationships?: Array<Record<string, unknown>>;
-  formatted_context: string;
-  provenance?: Record<string, unknown>;
-};
+/** Readable message from a failed literature request (FastAPI error bodies are JSON). */
+export function literatureErrorMessage(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : "";
+  if (!raw) return fallback;
+  try {
+    const detail = (JSON.parse(raw) as { detail?: unknown }).detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((item) => (item && typeof item === "object" && "msg" in item ? String(item.msg) : ""))
+        .filter(Boolean);
+      if (messages.length) return messages.join("; ");
+    }
+  } catch {
+    // not JSON: use the text as-is
+  }
+  return raw;
+}
 
 export async function fetchLiteratureHealth(token: string | null) {
-  return apiFetch<{ ok: boolean; active_jobs: string[] }>("/literature/health", { token });
+  return apiFetch<LiteratureHealth>("/literature/health", { token });
 }
 
 export async function searchLiterature(token: string | null, query: string, limit = 5) {
@@ -878,7 +883,7 @@ export async function fetchLiteratureJobs(token: string | null) {
 }
 
 export async function fetchLiteratureJobDetail(token: string | null, jobId: string) {
-  return apiFetch<LiteratureJobDetail>(`/literature/jobs/${jobId}`, { token });
+  return apiFetch<LiteratureJobDetail>(`/literature/jobs/${encodeURIComponent(jobId)}`, { token });
 }
 
 export async function startLiteratureExtraction(
@@ -887,7 +892,7 @@ export async function startLiteratureExtraction(
   maxPapers: number,
   extractionProfile: LiteratureExtractionProfile = "pce_stability_modeling",
 ) {
-  return apiFetch<{ job_id: string; status: string }>("/literature/start_stage", {
+  return apiFetch<LiteratureJobRef>("/literature/start_stage", {
     method: "POST",
     body: {
       stage: "extract_batch",
@@ -899,20 +904,21 @@ export async function startLiteratureExtraction(
   });
 }
 
-export async function fetchLiteratureEvidencePacket(
-  token: string | null,
-  query: string,
-  limit = 5,
-) {
-  return apiFetch<LiteratureEvidencePacket>("/literature/evidence_packet", {
+/** Starts a background evidence job; poll fetchLiteratureEvidenceJob until it finishes. */
+export async function startLiteratureEvidenceJob(token: string | null, query: string, limit = 5) {
+  return apiFetch<LiteratureJobRef>("/literature/evidence_jobs", {
     method: "POST",
     body: { query, limit },
     token,
   });
 }
 
+export async function fetchLiteratureEvidenceJob(token: string | null, jobId: string) {
+  return apiFetch<LiteratureEvidenceJob>(`/literature/evidence_jobs/${encodeURIComponent(jobId)}`, { token });
+}
+
 export async function cancelLiteratureJob(token: string | null, jobId: string) {
-  return apiFetch<{ job_id: string; status: string }>(`/literature/jobs/${jobId}`, {
+  return apiFetch<LiteratureJobRef>(`/literature/jobs/${encodeURIComponent(jobId)}`, {
     method: "DELETE",
     token,
   });
